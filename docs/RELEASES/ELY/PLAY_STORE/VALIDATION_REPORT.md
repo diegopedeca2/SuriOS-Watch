@@ -1,6 +1,6 @@
 # ELY — Validación de release
 
-Fecha: 24 de octubre de 2026
+Fecha: 26 de octubre de 2026
 
 ## Resultado
 
@@ -9,8 +9,8 @@ Fecha: 24 de octubre de 2026
 - `:watchfaceely:lintRelease`: correcto.
 - Firma del AAB: verificada con `jarsigner`.
 - WFF XML versión 2: válido con el validador oficial.
-- AAB: `watchfaceely-release.aab`.
-- SHA-256: `0005B8815797D90A42B132F59AAE610FF05C32B48EA99AF07395EAD1C1200992`.
+- AAB: `watchfaceely-release.aab` (2.235.786 bytes).
+- SHA-256: `CE20CFD5516CC47AE656BBBD13BB471D8498CBE640E0E814995BE0215B79445A`.
 
 ## Validación WFF
 

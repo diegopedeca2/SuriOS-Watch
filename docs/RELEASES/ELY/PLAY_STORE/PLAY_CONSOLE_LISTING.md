@@ -2,11 +2,12 @@
 
 ## Identidad
 
-- Nombre: ELY
+- Nombre público: Library Watchface
+- Nombre interno de la esfera: ELY
 - Paquete: `com.suri.surioswatch.ely`
 - Tipo: Aplicación Wear OS / esfera WFF
 - Precio: Gratuita
-- Versión: `2.0` (`versionCode 5`)
+- Versión: `2.0` (`versionCode 6`)
 - Artefacto: `watch/watchfaceely/build/outputs/bundle/release/watchfaceely-release.aab`
 
 ## Texto de la ficha
@@ -34,6 +35,16 @@ ni conexión propia a Internet.
 ### Categoría sugerida
 
 Personalización.
+
+## Compatibilidad y distribución
+
+`Library Watchface` es una esfera standalone exclusiva para Wear OS. Se
+distribuye mediante Google Play y debe instalarse en un reloj Wear OS, no en
+un teléfono ni en relojes Huawei de la familia GT.
+
+El Huawei Watch GT 6 utiliza el ecosistema Huawei Health / Watch Face Store y
+no es compatible con este AAB. Una versión para ese dispositivo requeriría un
+paquete Huawei independiente y no forma parte de esta release.
 
 ## Material preparado
 
