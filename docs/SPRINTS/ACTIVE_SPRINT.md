@@ -4,7 +4,8 @@
 
 document: ACTIVE_SPRINT
 status: Registro operativo canonico
-last_updated: 2026-11-19
+last_updated: 2026-12-27
+sprint_052_status: CLOSED_DOCUMENTALLY
 sprint_047_status: CLOSED_DOCUMENTALLY
 sprint_048_status: CLOSED_DOCUMENTALLY
 sprint_049_status: CLOSED_DOCUMENTALLY
@@ -17,7 +18,11 @@ tester_device_status: HUAWEI_GT6_NOT_COMPATIBLE_WITH_WEAR_OS_RELEASE
 
 ---
 
-## Sprint cerrado
+## Cierre documental
+
+[Sprint 052 v1.0](SPRINT_052_v1.0.md) · Reorganización del repositorio cerrada el 27/12/2026. Sin cambios de producto.
+
+## Cierre técnico anterior
 
 El Sprint 051 queda cerrado tecnicamente. Se alinearon el transporte y los
 visualizadores con la semantica de ESPHome, se mejoro la tolerancia a huecos de
