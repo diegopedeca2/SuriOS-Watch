@@ -4,7 +4,8 @@
 
 document: ACTIVE_SPRINT
 status: Registro operativo canonico
-last_updated: 2026-12-28
+last_updated: 2026-12-29
+sprint_055_status: CLOSED_VERIFIED
 sprint_054_status: ACTIVE_PHYSICAL_VALIDATION_PENDING
 sprint_053_status: CLOSED_DOCUMENTALLY
 sprint_052_status: CLOSED_DOCUMENTALLY
@@ -23,6 +24,10 @@ tester_device_status: HUAWEI_GT6_NOT_COMPATIBLE_WITH_WEAR_OS_RELEASE
 ## Sprint activo
 
 [Sprint 054](SPRINT_054_v1.0.md) · Radar LD2450. Mini y firmware instalados. Pendientes alcance controlado, seguimiento de tres personas y reconexión BLE.
+
+## Última entrega verificada
+
+[Sprint 055](SPRINT_055_v1.0.md) · Enlace UART del WROOM, mando del reloj y acceso desde la esfera. Cerrado el 29/12/2026.
 
 ## Cierre documental
 

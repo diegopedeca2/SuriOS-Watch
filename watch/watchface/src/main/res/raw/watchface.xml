@@ -628,15 +628,15 @@
                 y="0">
                 <PartDraw
                     name="surios_radar_button_outline"
-                    height="46"
-                    width="92"
-                    x="179"
-                    y="378">
+                    height="38"
+                    width="82"
+                    x="139"
+                    y="382">
                     <RoundRectangle
                         cornerRadiusX="8"
                         cornerRadiusY="8"
-                        height="46"
-                        width="92"
+                        height="38"
+                        width="82"
                         x="0"
                         y="0">
                         <Stroke color="#FF66FF66" thickness="2" />
@@ -646,8 +646,8 @@
                 <PartText
                     name="surios_radar_button_label"
                     height="24"
-                    width="92"
-                    x="179"
+                    width="82"
+                    x="139"
                     y="389">
                     <Text align="CENTER">
                         <Font
@@ -656,6 +656,45 @@
                             size="18">RADAR</Font>
                     </Text>
                     <Launch target="com.suri.suriosradar.mini/com.suri.suriosradar.mini.RadarMiniActivity" />
+                </PartText>
+            </Group>
+
+            <Group
+                name="surios_remote_button_active"
+                height="450"
+                width="450"
+                x="0"
+                y="0">
+                <PartDraw
+                    name="surios_remote_button_outline"
+                    height="38"
+                    width="82"
+                    x="229"
+                    y="382">
+                    <RoundRectangle
+                        cornerRadiusX="8"
+                        cornerRadiusY="8"
+                        height="38"
+                        width="82"
+                        x="0"
+                        y="0">
+                        <Stroke color="#FF66FF66" thickness="2" />
+                    </RoundRectangle>
+                    <Launch target="com.suri.remote/com.suri.remote.RemoteActivity" />
+                </PartDraw>
+                <PartText
+                    name="surios_remote_button_label"
+                    height="24"
+                    width="82"
+                    x="229"
+                    y="389">
+                    <Text align="CENTER">
+                        <Font
+                            color="#FF66FF66"
+                            family="consolas"
+                            size="18">MANDO</Font>
+                    </Text>
+                    <Launch target="com.suri.remote/com.suri.remote.RemoteActivity" />
                 </PartText>
             </Group>
 

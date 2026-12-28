@@ -94,6 +94,7 @@ La aprobación documental de un Sprint no implica su activación. El único Spri
 | 052 | SuriOS Watch | Reorganización del repositorio | Cerrado documentalmente | Rama main, guía de módulos y exclusiones de ELY | 2026-12-27 | 2026-12-27 | [Sprint 052 v1.0](SPRINT_052_v1.0.md) |
 | 053 | SuriOS Watch, COROS y HUAWEI | Separación de esferas por plataforma | Cerrado documentalmente | Publicación en GitHub verificada | 2026-12-28 | 2026-12-28 | [Sprint 053 v1.0](SPRINT_053_v1.0.md) |
 | 054 | SuriOS Radar | Seguimiento LD2450 y pruebas de campo | Activo | Calibración en vacío completada. Pendiente validar alcance y tres personas | 2026-12-28 | - | [Sprint 054 v1.0](SPRINT_054_v1.0.md) |
+| 055 | SuriOS Watch / PTF | UART del radar y SuriOS Remote | Cerrado | Mando y esfera verificados con el S3 | 2026-12-29 | 2026-12-29 | [Sprint 055 v1.0](SPRINT_055_v1.0.md) |
 
 ---
 

@@ -42,3 +42,6 @@ include(":radarmini")
 project(":radarmini").projectDir = file("_radar-mini")
 include(":walletbridge")
 project(":walletbridge").projectDir = file("_wallet-bridge")
+
+include(":remote")
+project(":remote").projectDir = file("watch/remote")

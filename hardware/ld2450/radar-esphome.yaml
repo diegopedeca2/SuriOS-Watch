@@ -28,17 +28,49 @@ logger:
     radar_diag: INFO
 
 uart:
-  id: radar_uart
-  tx_pin: GPIO17
-  rx_pin: GPIO16
-  baud_rate: 256000
-  parity: NONE
-  stop_bits: 1
-  # Keep enough room for bursts of LD2450 frames while BLE is busy.
-  rx_buffer_size: 2048
+  - id: radar_uart
+    tx_pin: GPIO17
+    rx_pin: GPIO16
+    baud_rate: 256000
+    parity: NONE
+    stop_bits: 1
+    rx_buffer_size: 2048
+  - id: s3_uart
+    tx_pin: GPIO25
+    rx_pin: GPIO26
+    baud_rate: 115200
+
+interval:
+  - interval: 50ms
+    then:
+      - lambda: |-
+          // S3 sends a numbered heartbeat on UART1. Keep input bounded.
+          static std::string line;
+          static bool discard = false;
+          uint8_t c;
+          for (int n = 0; n < 128 && id(s3_uart).available(); ++n) {
+            if (!id(s3_uart).read_byte(&c)) break;
+            if (c == 13) continue;
+            if (c != 10) {
+              if (line.size() < 64) line.push_back(static_cast<char>(c));
+              else discard = true;
+              continue;
+            }
+            if (!discard && line == "S3,PING") {
+              id(s3_uart).write_str("WROOM,PONG\n");
+            } else if (!discard && line.compare(0, 9, "S3,HELLO,") == 0 &&
+                       line.size() > 9 && line.find_first_not_of("0123456789", 9) == std::string::npos) {
+              const auto ack = "WROOM,ACK," + line.substr(9) + "\n";
+              id(s3_uart).write_str(ack.c_str());
+              ESP_LOGD("s3_link", "ACK %s", line.c_str() + 9);
+            }
+            line.clear();
+            discard = false;
+          }
 
 ld2450:
   id: ld2450_radar
+  uart_id: radar_uart
   on_data:
     then:
       - lambda: |-
@@ -298,6 +330,18 @@ ld2450:
             );
             last_diagnostic_ms = millis();
           }
+
+          // SuriOS-PTF expects 13 ASCII fields, with the same X sign as Mini.
+          // Keep UART independent of BLE subscribers and V1 coordinate retention.
+          char line[96];
+          int length = snprintf(line, sizeof(line),
+              "WROOM,RADAR,1,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+              static_cast<unsigned>(frame_sequence),
+              valid_values[0], valid_values[0] ? retained_x[0] : 0, valid_values[0] ? retained_y[0] : 0,
+              valid_values[1], valid_values[1] ? retained_x[1] : 0, valid_values[1] ? retained_y[1] : 0,
+              valid_values[2], valid_values[2] ? retained_x[2] : 0, valid_values[2] ? retained_y[2] : 0);
+          if (length > 0 && static_cast<size_t>(length) < sizeof(line))
+            id(s3_uart).write_str(line);
 
           id(surios_radar_data)->set_value(std::move(packet));
           id(surios_radar_data)->notify();
