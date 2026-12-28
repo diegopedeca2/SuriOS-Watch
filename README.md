@@ -17,7 +17,7 @@ Aplicaciones y esferas para Wear OS. El [archivo de configuración de Gradle](se
 
 ## Publicación
 
-Conserva una copia independiente de los paquetes ZIP de entrega de ELY. Las reglas locales de esa carpeta excluyen del seguimiento los ZIP del portfolio y de las esferas Huawei. Los diseños editables, las capturas y los paquetes HWT siguen visibles para Git.
+La [entrega de ELY para Wear OS](docs/RELEASES/ELY/PLAY_STORE/) permanece aquí. Las esferas para Huawei, los editables y los paquetes de entrega se trasladaron al proyecto independiente SuriOS-HUAWEI el 28/12/2026.
 
 ## Mantenimiento
 
