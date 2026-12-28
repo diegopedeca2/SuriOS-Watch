@@ -4,7 +4,8 @@
 
 document: ACTIVE_SPRINT
 status: Registro operativo canonico
-last_updated: 2026-12-27
+last_updated: 2026-12-28
+sprint_053_status: OPEN
 sprint_052_status: CLOSED_DOCUMENTALLY
 sprint_047_status: CLOSED_DOCUMENTALLY
 sprint_048_status: CLOSED_DOCUMENTALLY
@@ -17,6 +18,10 @@ submission_status: TESTER_OPT_IN_PENDING
 tester_device_status: HUAWEI_GT6_NOT_COMPATIBLE_WITH_WEAR_OS_RELEASE
 
 ---
+
+## Sprint activo
+
+[Sprint 053](SPRINT_053_v1.0.md) · Separación de las esferas Huawei y respaldo de COROS. Wear OS permanece en Watch.
 
 ## Cierre documental
 
@@ -86,8 +91,7 @@ Ultra está conectado por ADB en `192.168.1.63:39459`.
 - [x] Esperar la validacion de la cuenta de Google Play Console.
 - [x] Publicar la prueba interna.
 - [ ] Enviar la aplicacion a Google Play en produccion.
-- [ ] Si se solicita, abrir un Sprint independiente para portar ELY a Huawei
-      Themes / Watch Face Store.
+- [x] Separar el proyecto Huawei. La instalación en el GT 6 queda pendiente en SuriOS-HUAWEI.
 
 ## Pendientes de validación física
 

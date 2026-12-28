@@ -21,4 +21,6 @@ La [entrega de ELY para Wear OS](docs/RELEASES/ELY/PLAY_STORE/) permanece aquí.
 
 ## Mantenimiento
 
+[Sprint 053 · Separación de esferas por plataforma](docs/SPRINTS/SPRINT_053_v1.0.md) · 28/12/2026
+
 [Sprint 052 v1.0 · Reorganización del repositorio](docs/SPRINTS/SPRINT_052_v1.0.md) · 27/12/2026

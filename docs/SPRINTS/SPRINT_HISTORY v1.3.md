@@ -7,7 +7,7 @@ project: SuriOS Ecosystem
 version: 1.3
 status: Vigente; registro operativo canónico
 owner: Diego Pérez de Camino
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 previous_snapshot: OLD/SPRINT_HISTORY_v1.0.md
 
 ---
@@ -31,7 +31,7 @@ La aprobación documental de un Sprint no implica su activación. El único Spri
 
 | Proyecto | Sprint activo | Último completado | Estado |
 |---|---|---|---|
-| SuriOS Watch | Ninguno | Sprint 052 | Reorganización cerrada. Se mantiene la versión de ELY. |
+| SuriOS Watch | Sprint 053 | Sprint 052 | Separación de esferas por plataforma. |
 | PIP-SuriOS | Ninguno | Sprint 040 | Sprint 040 cerrado; PIP-SuriOS v3.5/código 15; auditoría aprobada |
 | SuriOS Ecosystem | Ninguno | Sprint 037 | Sprint 037 cerrado; auditoría aprobada |
 
@@ -92,6 +92,7 @@ La aprobación documental de un Sprint no implica su activación. El único Spri
 | 045 | SuriOS Watch / Ely | Nueva esfera Ely independiente para Wear OS | Cerrado | Ely v1.3/código 4 instalada y validada; deudas visuales y ambiente trasladadas | 2026-10-23 | 2026-10-23 | [Sprint 045 v1.0](SPRINT_045_v1.0.md) |
 | 046 | SuriOS Watch / Ely | Refinamiento visual, preview y validación de ambiente de Ely | Cerrado documentalmente | ELY v2.0, release firmado, WFF v2 y memoria validados; cuenta Play Console pendiente de validación, publicación y envío abiertos | 2026-10-24 | 2026-10-24 | [Sprint 046 v1.0](SPRINT_046_v1.0.md) |
 | 052 | SuriOS Watch | Reorganización del repositorio | Cerrado documentalmente | Rama main, guía de módulos y exclusiones de ELY | 2026-12-27 | 2026-12-27 | [Sprint 052 v1.0](SPRINT_052_v1.0.md) |
+| 053 | SuriOS Watch, COROS y HUAWEI | Separación de esferas por plataforma | Abierto | Publicación de repositorios y documentación | 2026-12-28 | — | [Sprint 053 v1.0](SPRINT_053_v1.0.md) |
 
 ---
 
