@@ -49,19 +49,32 @@ class RadarBleClient(
         appContext.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
     private val handler = Handler(Looper.getMainLooper())
     private val _status = MutableStateFlow(BleStatus(BleConnectionState.DISCONNECTED))
-    private val _packets = MutableSharedFlow<ByteArray>(extraBufferCapacity = 32)
+    private val _packets = MutableSharedFlow<ByteArray>(extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
 
     val status = _status.asStateFlow()
     val packets = _packets.asSharedFlow()
 
     private var scanner: BluetoothLeScanner? = null
-    private var gatt: BluetoothGatt? = null
+    @Volatile private var gatt: BluetoothGatt? = null
     private var controlCharacteristic: BluetoothGattCharacteristic? = null
     private var notificationsConfigured = false
     private var running = false
 
     private val mtuFallback = Runnable {
-        gatt?.let { enableNotificationsOnce(it) }
+        gatt?.let { handleMtu(it, 23) }
+    }
+
+    private fun handleMtu(connection: BluetoothGatt, mtu: Int) {
+        if (connection !== gatt || notificationsConfigured) return
+        if (dataCharacteristicUuid == V2_DATA_CHARACTERISTIC_UUID && mtu < 32) {
+            Log.w(TAG, "Insufficient MTU: $mtu")
+            closeGatt(connection)
+            scheduleReconnect("mtu_too_small")
+            return
+        }
+        enableNotificationsOnce(connection)
     }
 
     private val adapterStateReceiver = object : BroadcastReceiver() {
@@ -132,7 +145,7 @@ class RadarBleClient(
                     closeGatt(gatt)
                     return@post
                 }
-                if (this@RadarBleClient.gatt != null && this@RadarBleClient.gatt !== gatt) {
+                if (this@RadarBleClient.gatt !== gatt) {
                     closeGatt(gatt)
                     return@post
                 }
@@ -153,6 +166,7 @@ class RadarBleClient(
         @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             handler.post {
+                if (gatt !== this@RadarBleClient.gatt || !running) return@post
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     closeGatt(gatt)
                     setStatus(BleConnectionState.ERROR, "services_$status")
@@ -165,7 +179,7 @@ class RadarBleClient(
                 handler.removeCallbacks(mtuFallback)
                 val mtuRequested = runCatching { gatt.requestMtu(64) }.getOrDefault(false)
                 if (!mtuRequested) {
-                    enableNotificationsOnce(gatt)
+                    handleMtu(gatt, 23)
                 } else {
                     handler.postDelayed(mtuFallback, MTU_FALLBACK_MILLIS)
                 }
@@ -174,8 +188,9 @@ class RadarBleClient(
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
             handler.post {
+                if (gatt !== this@RadarBleClient.gatt || !running) return@post
                 handler.removeCallbacks(mtuFallback)
-                enableNotificationsOnce(gatt)
+                handleMtu(gatt, if (status == BluetoothGatt.GATT_SUCCESS) mtu else 23)
             }
         }
 
@@ -185,6 +200,7 @@ class RadarBleClient(
             status: Int
         ) {
             handler.post {
+                if (gatt !== this@RadarBleClient.gatt || !running) return@post
                 if (descriptor.uuid != CLIENT_CHARACTERISTIC_CONFIG_UUID) return@post
                 Log.d(TAG, "BLE descriptor write uuid=${descriptor.uuid} status=$status")
                 if (status == BluetoothGatt.GATT_SUCCESS) {
@@ -202,7 +218,7 @@ class RadarBleClient(
             gatt: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic
         ) {
-            publishCharacteristic(characteristic.uuid, characteristic.value)
+            if (gatt === this@RadarBleClient.gatt) publishCharacteristic(characteristic.uuid, characteristic.value)
         }
 
         override fun onCharacteristicChanged(
@@ -210,7 +226,7 @@ class RadarBleClient(
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray
         ) {
-            publishCharacteristic(characteristic.uuid, value)
+            if (gatt === this@RadarBleClient.gatt) publishCharacteristic(characteristic.uuid, value)
         }
     }
 
@@ -377,6 +393,7 @@ class RadarBleClient(
             runCatching { it.close() }
         }
         if (gatt === candidate) {
+            handler.removeCallbacks(mtuFallback)
             gatt = null
             controlCharacteristic = null
             notificationsConfigured = false

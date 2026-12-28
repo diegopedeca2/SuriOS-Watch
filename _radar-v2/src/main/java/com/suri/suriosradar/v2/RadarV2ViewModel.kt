@@ -1,6 +1,9 @@
 package com.suri.suriosradar.v2
 
 import android.app.Application
+import android.os.SystemClock
+import com.suri.suriosradar.FrameSequence
+import com.suri.suriosradar.STALE_MS
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.suri.suriosradar.RadarDisplayState
@@ -21,7 +24,6 @@ data class RadarV2UiState(
     val displayState: RadarDisplayState = RadarDisplayState.DISCONNECTED,
     val connected: Boolean = false,
     val targets: List<RadarV2Target> = emptyList(),
-    val heldTargets: List<RadarV2Target> = emptyList(),
     val targetCount: Int = 0,
     val movingTargetCount: Int = 0,
     val stillTargetCount: Int = 0,
@@ -40,10 +42,8 @@ class RadarV2ViewModel(application: Application) : AndroidViewModel(application)
         application,
         RadarBleClient.V2_DATA_CHARACTERISTIC_UUID
     )
-    private val sequenceTracker = SequenceTrackerV2()
+    private val sequenceTracker = FrameSequence()
     private val _uiState = MutableStateFlow(RadarV2UiState())
-    private val lastActiveAt = LongArray(RadarV2PacketCodec.TARGET_COUNT)
-    private val lastKnownTargets = arrayOfNulls<RadarV2Target>(RadarV2PacketCodec.TARGET_COUNT)
     private var presenceLastSeen = 0L
     private var expiryJob: Job? = null
 
@@ -58,7 +58,7 @@ class RadarV2ViewModel(application: Application) : AndroidViewModel(application)
         }
         expiryJob = viewModelScope.launch {
             while (isActive) {
-                expireEspHomeState(System.currentTimeMillis())
+                expireEspHomeState(SystemClock.elapsedRealtime())
                 delay(100L)
             }
         }
@@ -78,14 +78,17 @@ class RadarV2ViewModel(application: Application) : AndroidViewModel(application)
 
     fun stop() {
         bleClient.stop()
+        clearSession()
+    }
+
+    private fun clearSession() {
         sequenceTracker.reset()
         presenceLastSeen = 0L
-        lastActiveAt.fill(0L)
-        lastKnownTargets.fill(null)
-        _uiState.update { it.copy(displayState = RadarDisplayState.DISCONNECTED, connected = false) }
+        _uiState.update { RadarV2UiState(permissionsGranted = it.permissionsGranted) }
     }
 
     private fun onBleStatus(status: BleStatus) {
+        if (status.state != BleConnectionState.CONNECTED) clearSession()
         _uiState.update { state ->
             state.copy(
                 displayState = status.toDisplayState(),
@@ -100,15 +103,10 @@ class RadarV2ViewModel(application: Application) : AndroidViewModel(application)
             _uiState.update { it.copy(error = error.message ?: "INVALID_PACKET") }
             return
         }
-        val observation = sequenceTracker.observe(packet.sequence)
-        if (!observation.accepted) return
-
-        val now = System.currentTimeMillis()
+        if (bleClient.status.value.state != BleConnectionState.CONNECTED) return
+        val now = SystemClock.elapsedRealtime()
+        val missing = sequenceTracker.missing(packet.sequence, now) ?: return
         val activeTargets = packet.targets.filter { it.active }
-        activeTargets.forEach { target ->
-            lastActiveAt[target.slot - 1] = now
-            lastKnownTargets[target.slot - 1] = target
-        }
         if (activeTargets.isNotEmpty()) presenceLastSeen = now
 
         _uiState.update { state ->
@@ -116,16 +114,15 @@ class RadarV2ViewModel(application: Application) : AndroidViewModel(application)
                 displayState = RadarDisplayState.RECEIVING,
                 connected = true,
                 targets = packet.targets,
-                heldTargets = lastKnownTargets.filterNotNull(),
                 targetCount = packet.targetCount,
                 movingTargetCount = packet.movingTargetCount,
                 stillTargetCount = packet.stillTargetCount,
-                presence = activeTargets.isNotEmpty() || now - presenceLastSeen < PRESENCE_TIMEOUT_MILLIS,
+                presence = presenceLastSeen != 0L && now - presenceLastSeen < PRESENCE_TIMEOUT_MILLIS,
                 lastSequence = packet.sequence,
                 lastFrameAtMillis = now,
                 lastFrameAgeMillis = 0L,
                 receivedFrames = state.receivedFrames + 1,
-                lostFrames = state.lostFrames + observation.missingPackets,
+                lostFrames = state.lostFrames + missing,
                 error = null
             )
         }
@@ -133,11 +130,12 @@ class RadarV2ViewModel(application: Application) : AndroidViewModel(application)
 
     private fun expireEspHomeState(now: Long) {
         _uiState.update { state ->
-            val held = lastKnownTargets.mapIndexedNotNull { index, target ->
-                target?.takeIf { now - lastActiveAt[index] <= COORDINATE_TIMEOUT_MILLIS }
-            }
-            state.copy(
-                heldTargets = held,
+            val age = now - (state.lastFrameAtMillis ?: return@update state)
+            val fresh = if (age < STALE_MS) state else state.copy(
+                displayState = RadarDisplayState.CONNECTED, targets = emptyList(),
+                targetCount = 0, movingTargetCount = 0, stillTargetCount = 0
+            )
+            fresh.copy(
                 presence = presenceLastSeen != 0L && now - presenceLastSeen < PRESENCE_TIMEOUT_MILLIS,
                 lastFrameAgeMillis = state.lastFrameAtMillis?.let { now - it }
             )
@@ -158,38 +156,6 @@ class RadarV2ViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private companion object {
-        const val COORDINATE_TIMEOUT_MILLIS = 1_000L
         const val PRESENCE_TIMEOUT_MILLIS = 5_000L
     }
 }
-
-private class SequenceTrackerV2 {
-    private var last: Int? = null
-
-    fun reset() {
-        last = null
-    }
-
-    fun observe(sequence: Int): SequenceObservationV2 {
-        val current = sequence and 0xFF
-        val previous = last
-        if (previous == null) {
-            last = current
-            return SequenceObservationV2(true)
-        }
-        val delta = (current - previous + 256) % 256
-        return when {
-            delta == 0 -> SequenceObservationV2(false)
-            delta in 1..127 -> {
-                last = current
-                SequenceObservationV2(true, delta - 1)
-            }
-            else -> SequenceObservationV2(false)
-        }
-    }
-}
-
-private data class SequenceObservationV2(
-    val accepted: Boolean,
-    val missingPackets: Int = 0
-)

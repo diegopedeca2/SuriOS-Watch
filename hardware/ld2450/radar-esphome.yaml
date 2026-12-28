@@ -1,0 +1,431 @@
+esphome:
+  name: surios-radar-esphome
+  friendly_name: SuriOS Radar ESPHome
+
+globals:
+  - id: surios_eco_mode
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: surios_mini_range_mm
+    type: int
+    restore_value: no
+    initial_value: '6000'
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+logger:
+  level: INFO
+  logs:
+    # ESPHome 2026.10.2 puede emitir avisos de sincronización al mezclar
+    # tramas periódicas del LD2450 con las respuestas de configuración.
+    # La consulta física devuelve estado OK y los datos se parsean bien;
+    # conservamos errores del componente, ocultando solo esos warnings.
+    ld2450: ERROR
+    radar_diag: INFO
+
+uart:
+  id: radar_uart
+  tx_pin: GPIO17
+  rx_pin: GPIO16
+  baud_rate: 256000
+  parity: NONE
+  stop_bits: 1
+  # Keep enough room for bursts of LD2450 frames while BLE is busy.
+  rx_buffer_size: 2048
+
+ld2450:
+  id: ld2450_radar
+  on_data:
+    then:
+      - lambda: |-
+          if (id(surios_eco_mode)) {
+            return;
+          }
+
+          static uint8_t sequence = 0;
+          static unsigned frames = 0, front = 0, outside_range = 0, outside_angle = 0;
+          ++frames;
+          static constexpr uint8_t RETENTION_FRAMES = 10;  // 1 s at 10 Hz
+          static uint8_t confirmations[3] = {0, 0, 0};
+          static uint8_t missed_frames[3] = {0, 0, 0};
+          static bool confirmed[3] = {false, false, false};
+          static int16_t retained_x[3] = {0, 0, 0};
+          static int16_t retained_y[3] = {0, 0, 0};
+          static uint32_t last_diagnostic_ms = 0;
+          esphome::sensor::Sensor *x_sensors[3] = {
+            id(radar_target_1_x), id(radar_target_2_x), id(radar_target_3_x)
+          };
+          esphome::sensor::Sensor *y_sensors[3] = {
+            id(radar_target_1_y), id(radar_target_2_y), id(radar_target_3_y)
+          };
+          esphome::sensor::Sensor *speed_sensors[3] = {
+            id(radar_target_1_speed), id(radar_target_2_speed), id(radar_target_3_speed)
+          };
+          esphome::sensor::Sensor *resolution_sensors[3] = {
+            id(radar_target_1_resolution), id(radar_target_2_resolution), id(radar_target_3_resolution)
+          };
+
+          std::vector<uint8_t> packet(17, 0);
+          packet[0] = 1;
+          const uint8_t frame_sequence = sequence++;
+          packet[1] = frame_sequence;
+          // Radar v2 mirrors the raw target fields exposed by ESPHome:
+          // status, X, Y, speed and resolution for all three slots.
+          std::vector<uint8_t> packet_v2(29, 0);
+          packet_v2[0] = 2;
+          packet_v2[1] = frame_sequence;
+           std::vector<uint8_t> packet_mini(20, 0);
+           packet_mini[0] = 3;
+           packet_mini[1] = frame_sequence;
+          float raw_x_values[3] = {NAN, NAN, NAN};
+          float raw_y_values[3] = {NAN, NAN, NAN};
+          float raw_speed_values[3] = {NAN, NAN, NAN};
+          float raw_resolution_values[3] = {NAN, NAN, NAN};
+          bool valid_values[3] = {false, false, false};
+
+          for (int i = 0; i < 3; i++) {
+            const float raw_x = x_sensors[i]->get_raw_state();
+            const float raw_y = y_sensors[i]->get_raw_state();
+            const float raw_speed = speed_sensors[i]->get_raw_state();
+            const float raw_resolution = resolution_sensors[i]->get_raw_state();
+            const uint8_t offset = 2 + (i * 5);
+            const uint8_t offset_v2 = 2 + (i * 9);
+            raw_x_values[i] = raw_x;
+            raw_y_values[i] = raw_y;
+            raw_speed_values[i] = raw_speed;
+            raw_resolution_values[i] = raw_resolution;
+
+            // Match the reference firmware: accept only targets in front of
+            // the antenna, within 6 m and inside the physical +/-60 degree
+            // field of view. Do not impose a rectangular x/y box; that would
+            // narrow the usable field of view at longer distances.
+            const float raw_distance =
+                sqrtf(raw_x * raw_x + raw_y * raw_y);
+            const float raw_bearing =
+                atan2f(raw_x, raw_y) * 180.0f / 3.14159265f;
+            const bool valid = !isnan(raw_x) && !isnan(raw_y) &&
+                raw_y > 0.0f && raw_distance <= 6000.0f &&
+                fabsf(raw_bearing) <= 60.0f;
+            valid_values[i] = valid;
+
+            if (valid) {
+              const int16_t watch_x = static_cast<int16_t>(-raw_x);
+              const int16_t watch_y = static_cast<int16_t>(raw_y);
+              retained_x[i] = watch_x;
+              retained_y[i] = watch_y;
+              missed_frames[i] = 0;
+              if (!confirmed[i]) {
+                if (confirmations[i] < 2) {
+                  confirmations[i]++;
+                }
+                if (confirmations[i] >= 2) {
+                  confirmed[i] = true;
+                }
+              }
+            } else if (confirmed[i] && missed_frames[i] < RETENTION_FRAMES) {
+              missed_frames[i]++;
+            } else {
+              confirmations[i] = 0;
+              confirmed[i] = false;
+              missed_frames[i] = 0;
+            }
+
+            if (confirmed[i]) {
+              packet[offset] = missed_frames[i] == 0 ? 1 : 3;
+              packet[offset + 1] = static_cast<uint8_t>(retained_x[i] & 0xFF);
+              packet[offset + 2] = static_cast<uint8_t>((retained_x[i] >> 8) & 0xFF);
+              packet[offset + 3] = static_cast<uint8_t>(retained_y[i] & 0xFF);
+              packet[offset + 4] = static_cast<uint8_t>((retained_y[i] >> 8) & 0xFF);
+            }
+
+            const auto clamp_i16 = [](float value) -> int16_t {
+              if (isnan(value)) return 0;
+              if (value > 32767.0f) return 32767;
+              if (value < -32768.0f) return -32768;
+              return static_cast<int16_t>(value);
+            };
+            const auto clamp_u16 = [](float value) -> uint16_t {
+              if (isnan(value) || value < 0.0f) return 0;
+              if (value > 65535.0f) return 65535;
+              return static_cast<uint16_t>(value);
+            };
+            // Preserve all forward observations for V2. Apply display limits on the watch.
+            // Legacy characteristics keep their original sector and retention.
+            const bool observed = std::isfinite(raw_x) && std::isfinite(raw_y) && raw_y > 0;
+            if (observed) {
+              ++front;
+              if (raw_distance > 6000.0f) ++outside_range;
+              if (fabsf(raw_bearing) > 60.0f) ++outside_angle;
+            }
+            const int16_t v2_x = observed ? clamp_i16(raw_x) : 0;
+            const int16_t v2_y = observed ? clamp_i16(raw_y) : 0;
+            const int16_t v2_speed = observed ? clamp_i16(raw_speed) : 0;
+            const uint16_t v2_resolution = observed ? clamp_u16(raw_resolution) : 0;
+            packet_v2[offset_v2] = observed ? 1 : 0;
+            packet_v2[offset_v2 + 1] = static_cast<uint8_t>(v2_x & 0xFF);
+            packet_v2[offset_v2 + 2] = static_cast<uint8_t>((v2_x >> 8) & 0xFF);
+            packet_v2[offset_v2 + 3] = static_cast<uint8_t>(v2_y & 0xFF);
+            packet_v2[offset_v2 + 4] = static_cast<uint8_t>((v2_y >> 8) & 0xFF);
+            packet_v2[offset_v2 + 5] = static_cast<uint8_t>(v2_speed & 0xFF);
+            packet_v2[offset_v2 + 6] = static_cast<uint8_t>((v2_speed >> 8) & 0xFF);
+            packet_v2[offset_v2 + 7] = static_cast<uint8_t>(v2_resolution & 0xFF);
+            packet_v2[offset_v2 + 8] = static_cast<uint8_t>((v2_resolution >> 8) & 0xFF);
+          }
+
+           // Mini Radar tracking adapted from the reference project:
+           // nearest-target selection, target association, smoothing and a
+           // short hold across missing LD2450 detections.
+           static bool mini_locked = false;
+           static float mini_x = 0.0f;
+           static float mini_y = 0.0f;
+           static uint32_t mini_last_seen_ms = 0;
+           static uint32_t mini_last_age_ms = 0;
+           constexpr float MINI_HALF_FOV_DEGREES = 60.0f;
+           constexpr float MINI_GATE_MM = 850.0f;
+           constexpr uint32_t MINI_HOLD_MS = 500;
+           const uint32_t now_ms = millis();
+           const bool holding = mini_locked &&
+               now_ms - mini_last_seen_ms <= MINI_HOLD_MS;
+           int selected = -1;
+           float best_score = 1.0e30f;
+           const float configured_range_mm = static_cast<float>(id(surios_mini_range_mm));
+
+           for (int i = 0; i < 3; i++) {
+             if (!valid_values[i]) continue;
+             const float x = raw_x_values[i];
+             const float y = raw_y_values[i];
+             const float distance_sq = x * x + y * y;
+             const float distance = sqrtf(distance_sq);
+             if (distance > configured_range_mm || y <= 0.0f) continue;
+             const float bearing = atan2f(x, y) * 180.0f / 3.14159265f;
+             if (fabsf(bearing) > MINI_HALF_FOV_DEGREES) continue;
+
+             float score = distance_sq;
+             if (holding) {
+               const float dx = x - mini_x;
+               const float dy = y - mini_y;
+               const float gate_distance_sq = dx * dx + dy * dy;
+               if (gate_distance_sq > MINI_GATE_MM * MINI_GATE_MM) continue;
+               score = gate_distance_sq;
+             }
+             if (score < best_score) {
+               best_score = score;
+               selected = i;
+             }
+           }
+
+           uint8_t mini_state = 0;
+           int16_t mini_speed = 0;
+           uint16_t mini_resolution = 0;
+           if (selected >= 0) {
+             if (holding) {
+               mini_x = mini_x * 0.6f + raw_x_values[selected] * 0.4f;
+               mini_y = mini_y * 0.6f + raw_y_values[selected] * 0.4f;
+             } else {
+               mini_x = raw_x_values[selected];
+               mini_y = raw_y_values[selected];
+             }
+             mini_locked = true;
+             mini_last_seen_ms = now_ms;
+             mini_last_age_ms = 0;
+             mini_state = 1;
+             mini_speed = static_cast<int16_t>(raw_speed_values[selected]);
+             mini_resolution = static_cast<uint16_t>(raw_resolution_values[selected]);
+           } else if (holding) {
+             mini_last_age_ms = now_ms - mini_last_seen_ms;
+             mini_state = 2;
+           } else {
+             mini_locked = false;
+             mini_x = 0.0f;
+             mini_y = 0.0f;
+             mini_last_age_ms = 0;
+           }
+
+           const auto mini_i16 = [](float value) -> int16_t {
+             if (isnan(value)) return 0;
+             if (value > 32767.0f) return 32767;
+             if (value < -32768.0f) return -32768;
+             return static_cast<int16_t>(value);
+           };
+           const auto mini_u16 = [](float value) -> uint16_t {
+             if (isnan(value) || value < 0.0f) return 0;
+             if (value > 65535.0f) return 65535;
+             return static_cast<uint16_t>(value);
+           };
+           const uint16_t mini_distance = mini_state == 0
+               ? 0
+               : mini_u16(sqrtf(mini_x * mini_x + mini_y * mini_y));
+           const uint16_t mini_age = mini_u16(static_cast<float>(mini_last_age_ms));
+           const uint8_t mini_targets = static_cast<uint8_t>(
+               valid_values[0] + valid_values[1] + valid_values[2]);
+           const int16_t encoded_mini_x = mini_i16(mini_x);
+           const int16_t encoded_mini_y = mini_i16(mini_y);
+           const uint16_t encoded_range = mini_u16(configured_range_mm);
+           packet_mini[2] = mini_state;
+           packet_mini[3] = mini_targets;
+           packet_mini[4] = static_cast<uint8_t>(encoded_mini_x & 0xFF);
+           packet_mini[5] = static_cast<uint8_t>((encoded_mini_x >> 8) & 0xFF);
+           packet_mini[6] = static_cast<uint8_t>(encoded_mini_y & 0xFF);
+           packet_mini[7] = static_cast<uint8_t>((encoded_mini_y >> 8) & 0xFF);
+           packet_mini[8] = static_cast<uint8_t>(mini_distance & 0xFF);
+           packet_mini[9] = static_cast<uint8_t>((mini_distance >> 8) & 0xFF);
+           packet_mini[10] = static_cast<uint8_t>(encoded_range & 0xFF);
+           packet_mini[11] = static_cast<uint8_t>((encoded_range >> 8) & 0xFF);
+           packet_mini[12] = static_cast<uint8_t>(mini_age & 0xFF);
+           packet_mini[13] = static_cast<uint8_t>((mini_age >> 8) & 0xFF);
+           packet_mini[14] = static_cast<uint8_t>(mini_speed & 0xFF);
+           packet_mini[15] = static_cast<uint8_t>((mini_speed >> 8) & 0xFF);
+           packet_mini[16] = static_cast<uint8_t>(mini_resolution & 0xFF);
+           packet_mini[17] = static_cast<uint8_t>((mini_resolution >> 8) & 0xFF);
+           packet_mini[18] = configured_range_mm >= 6000.0f ? 6 : 3;
+           packet_mini[19] = holding ? 1 : 0;
+
+          if (millis() - last_diagnostic_ms >= 1000) {
+            ESP_LOGI("radar_diag", "ms=%lu frames=%u seq=%u front=%u beyond6m=%u beyond60deg=%u",
+                     (unsigned long)(millis() - last_diagnostic_ms), frames,
+                     (unsigned)frame_sequence, front, outside_range, outside_angle);
+            frames = front = outside_range = outside_angle = 0;
+            ESP_LOGI(
+              "radar_diag",
+              "t1 x=%.0f y=%.0f sector=%d | t2 x=%.0f y=%.0f sector=%d | t3 x=%.0f y=%.0f sector=%d",
+              raw_x_values[0], raw_y_values[0], valid_values[0],
+              raw_x_values[1], raw_y_values[1], valid_values[1],
+              raw_x_values[2], raw_y_values[2], valid_values[2]
+            );
+            last_diagnostic_ms = millis();
+          }
+
+          id(surios_radar_data)->set_value(std::move(packet));
+          id(surios_radar_data)->notify();
+          id(surios_radar_data_v2)->set_value(std::move(packet_v2));
+          id(surios_radar_data_v2)->notify();
+           id(surios_radar_mini_data)->set_value(std::move(packet_mini));
+           id(surios_radar_mini_data)->notify();
+
+sensor:
+  - platform: ld2450
+    ld2450_id: ld2450_radar
+    target_count:
+      name: Radar Target Count
+    moving_target_count:
+      name: Radar Moving Target Count
+    still_target_count:
+      name: Radar Still Target Count
+    target_1:
+      x:
+        id: radar_target_1_x
+        name: Radar Target 1 X
+      y:
+        id: radar_target_1_y
+        name: Radar Target 1 Y
+      speed:
+        id: radar_target_1_speed
+        name: Radar Target 1 Speed
+      angle:
+        name: Radar Target 1 Angle
+      distance:
+        name: Radar Target 1 Distance
+      resolution:
+        id: radar_target_1_resolution
+        name: Radar Target 1 Resolution
+    target_2:
+      x:
+        id: radar_target_2_x
+        name: Radar Target 2 X
+      y:
+        id: radar_target_2_y
+        name: Radar Target 2 Y
+      speed:
+        id: radar_target_2_speed
+        name: Radar Target 2 Speed
+      angle:
+        name: Radar Target 2 Angle
+      distance:
+        name: Radar Target 2 Distance
+      resolution:
+        id: radar_target_2_resolution
+        name: Radar Target 2 Resolution
+    target_3:
+      x:
+        id: radar_target_3_x
+        name: Radar Target 3 X
+      y:
+        id: radar_target_3_y
+        name: Radar Target 3 Y
+      speed:
+        id: radar_target_3_speed
+        name: Radar Target 3 Speed
+      angle:
+        name: Radar Target 3 Angle
+      distance:
+        name: Radar Target 3 Distance
+      resolution:
+        id: radar_target_3_resolution
+        name: Radar Target 3 Resolution
+
+binary_sensor:
+  - platform: ld2450
+    ld2450_id: ld2450_radar
+    has_target:
+      name: Radar Has Target
+    has_moving_target:
+      name: Radar Has Moving Target
+    has_still_target:
+      name: Radar Has Still Target
+
+esp32_ble_server:
+  manufacturer: SuriOS
+  model: Mini Radar / Radar v2
+  max_clients: 1
+  services:
+    - uuid: 9e5d0001-7b3a-4c0f-91c2-245000000001
+      advertise: true
+      characteristics:
+        - id: surios_radar_data
+          uuid: 9e5d0002-7b3a-4c0f-91c2-245000000001
+          read: true
+          notify: true
+          value: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        - id: surios_radar_data_v2
+          uuid: 9e5d0004-7b3a-4c0f-91c2-245000000001
+          read: true
+          notify: true
+          value: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        - id: surios_radar_mini_data
+          uuid: 9e5d0005-7b3a-4c0f-91c2-245000000001
+          read: true
+          notify: true
+          value: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        - id: surios_radar_control
+          uuid: 9e5d0003-7b3a-4c0f-91c2-245000000001
+          read: true
+          notify: true
+          write: true
+          value: [0]
+          on_write:
+            then:
+              - lambda: |-
+                  if (x.empty()) {
+                    return;
+                  }
+                  if (x[0] == 0x01) {
+                    id(surios_eco_mode) = true;
+                  } else if (x[0] == 0x00) {
+                    id(surios_eco_mode) = false;
+                   } else if (x[0] == 0x10) {
+                     id(surios_mini_range_mm) = 6000;
+                   } else if (x[0] == 0x11) {
+                     id(surios_mini_range_mm) = 3000;
+                  } else {
+                    return;
+                  }
+                  id(surios_radar_control)->set_value({x[0]});
+                  id(surios_radar_control)->notify();
+
+esp32_ble:
+  name: SuriOS Radar
+  max_connections: 1

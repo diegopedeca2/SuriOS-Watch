@@ -1,7 +1,13 @@
 package com.suri.suriosradar.mini
 
 import android.app.Application
+import android.os.SystemClock
+import com.suri.suriosradar.FrameSequence
+import com.suri.suriosradar.STALE_MS
 import android.util.Log
+import com.suri.suriosradar.LiveRadar
+import com.suri.suriosradar.Detection
+import com.suri.suriosradar.Track
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.suri.suriosradar.RadarDisplayState
@@ -21,6 +27,7 @@ import kotlinx.coroutines.launch
 data class RadarMiniUiState(
     val displayState: RadarDisplayState = RadarDisplayState.DISCONNECTED,
     val connected: Boolean = false,
+    val tracks: List<Track> = emptyList(),
     val packet: RadarMiniPacket? = null,
     val rangeMm: Int = 6000,
     val mirrored: Boolean = false,
@@ -39,7 +46,8 @@ class RadarMiniViewModel(application: Application) : AndroidViewModel(applicatio
         application,
         RadarBleClient.V2_DATA_CHARACTERISTIC_UUID
     )
-    private val sequenceTracker = MiniSequenceTracker()
+    private val radar = LiveRadar()
+    private val sequenceTracker = FrameSequence()
     private val _uiState = MutableStateFlow(RadarMiniUiState())
     private var ageJob: Job? = null
 
@@ -79,21 +87,11 @@ class RadarMiniViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun stop() {
         bleClient.stop()
-        sequenceTracker.reset()
-        _uiState.update {
-            it.copy(
-                displayState = RadarDisplayState.DISCONNECTED,
-                connected = false,
-                packet = null,
-                lastFrameAtMillis = null,
-                lastFrameAgeMillis = null
-            )
-        }
+        clearSession()
     }
 
     fun toggleRange() {
         val nextRange = if (_uiState.value.rangeMm >= 6000) 3000 else 6000
-        bleClient.writeControlByte(if (nextRange == 6000) 0x10 else 0x11)
         _uiState.update { it.copy(rangeMm = nextRange) }
     }
 
@@ -105,8 +103,15 @@ class RadarMiniViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(demo = !it.demo) }
     }
 
+    private fun clearSession() {
+        sequenceTracker.reset()
+        radar.reset()
+        _uiState.update { RadarMiniUiState(permissionsGranted = it.permissionsGranted,
+            mirrored = it.mirrored, rangeMm = it.rangeMm, demo = it.demo) }
+    }
+
     private fun onBleStatus(status: BleStatus) {
-        Log.i("RadarMini", "BLE status=${status.state} detail=${status.detail}")
+        if (status.state != BleConnectionState.CONNECTED) clearSession()
         _uiState.update { state ->
             state.copy(
                 displayState = status.toDisplayState(),
@@ -121,35 +126,35 @@ class RadarMiniViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.update { it.copy(error = error.message ?: "INVALID_PACKET") }
             return
         }
-        val observation = sequenceTracker.observe(packet.sequence)
-        if (!observation.accepted) return
-        val now = System.currentTimeMillis()
-        Log.i(
-            "RadarMiniData",
-            "seq=${packet.sequence} targets=${packet.rawTargetCount} " +
-                packet.targets.joinToString { target ->
-                    "t${target.slot}=${target.xMm},${target.yMm},${target.state}"
-                }
-        )
+        if (bleClient.status.value.state != BleConnectionState.CONNECTED) return
+        val now = SystemClock.elapsedRealtime()
+        val missing = sequenceTracker.missing(packet.sequence, now) ?: return
+        val tracks = radar.observe(packet.targets.filter { it.hasTarget }.map {
+            Detection(it.slot, it.xMm.toFloat(), it.yMm.toFloat())
+        }, now)
         _uiState.update { state ->
             state.copy(
                 displayState = RadarDisplayState.RECEIVING,
                 connected = true,
+                tracks = tracks,
                 packet = packet,
                 lastSequence = packet.sequence,
                 lastFrameAtMillis = now,
                 lastFrameAgeMillis = 0L,
                 receivedFrames = state.receivedFrames + 1,
-                lostFrames = state.lostFrames + observation.missingPackets,
+                lostFrames = state.lostFrames + missing,
                 error = null
             )
         }
     }
 
     private fun updateFrameAge() {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         _uiState.update { state ->
-            state.copy(lastFrameAgeMillis = state.lastFrameAtMillis?.let { now - it })
+            val age = now - (state.lastFrameAtMillis ?: return@update state)
+            if (age >= STALE_MS) state.copy(packet = null, tracks = emptyList(),
+                displayState = RadarDisplayState.CONNECTED, lastFrameAgeMillis = STALE_MS)
+            else state.copy(lastFrameAgeMillis = age)
         }
     }
 
@@ -166,34 +171,3 @@ class RadarMiniViewModel(application: Application) : AndroidViewModel(applicatio
         BleConnectionState.ERROR -> RadarDisplayState.ERROR
     }
 }
-
-private class MiniSequenceTracker {
-    private var last: Int? = null
-
-    fun reset() {
-        last = null
-    }
-
-    fun observe(sequence: Int): MiniSequenceObservation {
-        val current = sequence and 0xFF
-        val previous = last
-        if (previous == null) {
-            last = current
-            return MiniSequenceObservation(true)
-        }
-        val delta = (current - previous + 256) % 256
-        return when {
-            delta == 0 -> MiniSequenceObservation(false)
-            delta in 1..127 -> {
-                last = current
-                MiniSequenceObservation(true, delta - 1)
-            }
-            else -> MiniSequenceObservation(false)
-        }
-    }
-}
-
-private data class MiniSequenceObservation(
-    val accepted: Boolean,
-    val missingPackets: Int = 0
-)

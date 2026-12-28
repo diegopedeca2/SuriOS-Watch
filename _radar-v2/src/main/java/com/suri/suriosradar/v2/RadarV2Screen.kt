@@ -163,8 +163,8 @@ private fun RadarV2Plot(state: RadarV2UiState) {
             val fraction = meter / MAX_RANGE_METERS.toFloat()
             drawArc(
                 color = RadarPalette.Blue.copy(alpha = if (meter == MAX_RANGE_METERS) 0.8f else 0.35f),
-                startAngle = 240f,
-                sweepAngle = 60f,
+                startAngle = 270f - halfBeam,
+                sweepAngle = BEAM_DEGREES,
                 useCenter = false,
                 topLeft = Offset(origin.x - radius * fraction, origin.y - radius * fraction),
                 size = androidx.compose.ui.geometry.Size(radius * 2f * fraction, radius * 2f * fraction),
@@ -182,17 +182,12 @@ private fun RadarV2Plot(state: RadarV2UiState) {
         )
         drawCircle(RadarPalette.Green, radius = 4f, center = origin)
 
-        state.heldTargets.forEach { target ->
+        state.targets.filter { it.active }.forEach { target ->
             val distance = hypot(target.xMm.toFloat(), target.yMm.toFloat())
-            val bearing = Math.toDegrees(atan2(target.xMm.toDouble(), target.yMm.toDouble())).toFloat()
+            val bearing = Math.toDegrees(atan2(-target.xMm.toDouble(), target.yMm.toDouble())).toFloat()
             if (target.yMm <= 0 || distance > MAX_RANGE_MM || abs(bearing) > halfBeam) return@forEach
             val marker = point(origin, radius, bearing, distance / MAX_RANGE_MM)
-            val isCurrent = state.targets.firstOrNull { it.slot == target.slot }?.active == true
-            drawCircle(
-                color = if (isCurrent) RadarPalette.Red else RadarPalette.Amber,
-                radius = if (isCurrent) 5f else 4f,
-                center = marker
-            )
+            drawCircle(color = RadarPalette.Red, radius = 5f, center = marker)
         }
     }
 }
@@ -207,6 +202,7 @@ private fun point(origin: Offset, radius: Float, bearingDegrees: Float, fraction
 
 private fun statusLabel(state: RadarV2UiState): String = when {
     state.displayState == RadarDisplayState.RECEIVING -> "BLE | RECIBIENDO"
+    state.displayState == RadarDisplayState.CONNECTED -> "BLE | SIN DATOS"
     state.displayState == RadarDisplayState.SCANNING -> "BLE | BUSCANDO"
     state.displayState == RadarDisplayState.CONNECTING -> "BLE | CONECTANDO"
     state.displayState == RadarDisplayState.ERROR -> "BLE | ERROR"
@@ -221,5 +217,5 @@ private fun statusColor(state: RadarV2UiState): Color = when (state.displayState
 
 private const val BEAM_DEGREES = 120f
 private const val MAX_RANGE_METERS = 6
-private const val MAX_RANGE_MM = 7560f
+private const val MAX_RANGE_MM = MAX_RANGE_METERS * 1000f
 private const val CURVE_STEPS = 32

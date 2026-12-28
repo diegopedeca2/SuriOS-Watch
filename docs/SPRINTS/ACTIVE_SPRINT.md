@@ -5,6 +5,7 @@
 document: ACTIVE_SPRINT
 status: Registro operativo canonico
 last_updated: 2026-12-28
+sprint_054_status: ACTIVE_PHYSICAL_VALIDATION_PENDING
 sprint_053_status: CLOSED_DOCUMENTALLY
 sprint_052_status: CLOSED_DOCUMENTALLY
 sprint_047_status: CLOSED_DOCUMENTALLY
@@ -18,6 +19,10 @@ submission_status: TESTER_OPT_IN_PENDING
 tester_device_status: HUAWEI_GT6_NOT_COMPATIBLE_WITH_WEAR_OS_RELEASE
 
 ---
+
+## Sprint activo
+
+[Sprint 054](SPRINT_054_v1.0.md) · Radar LD2450. Mini y firmware instalados. Pendientes alcance controlado, seguimiento de tres personas y reconexión BLE.
 
 ## Cierre documental
 
