@@ -5,7 +5,7 @@
 document: ACTIVE_SPRINT
 status: Registro operativo canonico
 last_updated: 2026-12-28
-sprint_053_status: OPEN
+sprint_053_status: CLOSED_DOCUMENTALLY
 sprint_052_status: CLOSED_DOCUMENTALLY
 sprint_047_status: CLOSED_DOCUMENTALLY
 sprint_048_status: CLOSED_DOCUMENTALLY
@@ -19,11 +19,9 @@ tester_device_status: HUAWEI_GT6_NOT_COMPATIBLE_WITH_WEAR_OS_RELEASE
 
 ---
 
-## Sprint activo
-
-[Sprint 053](SPRINT_053_v1.0.md) · Separación de las esferas Huawei y respaldo de COROS. Wear OS permanece en Watch.
-
 ## Cierre documental
+
+[Sprint 053](SPRINT_053_v1.0.md) · Cerrado el 28/12/2026 junto con los sprints 4 de COROS y 2 de Huawei. Wear OS permanece en Watch.
 
 [Sprint 052 v1.0](SPRINT_052_v1.0.md) · Reorganización del repositorio cerrada el 27/12/2026. Sin cambios de producto.
 
